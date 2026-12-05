@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LiDAR Annotation – 3D Motion Hero</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0b0d;--fg:#fff4ea;--ac:#FF8A2A;--mut:#b8aea2;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block}
+#ov{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.bx{position:absolute;box-sizing:border-box;display:none}
+.bx span{position:absolute;left:0;bottom:100%;font:600 11px/1 ui-monospace,Menlo,monospace;color:#0b0b0d;background:var(--ac);padding:2px 5px;white-space:nowrap;border-radius:2px}
+.bx.ped span{background:#ffb020}
+#ov.d3 .bx{display:block}#ov.d3 .bx span{opacity:.95}
+#ov.d2 .bx{display:block;border:1.5px solid var(--ac);background:rgba(255,138,42,.14)}
+#ov.d2 .bx.ped{border-color:#ffb020;background:rgba(255,176,32,.16)}
+.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(11,11,13,.92) 0,rgba(11,11,13,.55) 38%,transparent 65%),linear-gradient(0deg,rgba(11,11,13,.85),transparent 30%)}
+.copy{position:absolute;left:clamp(18px,5vw,64px);top:50%;transform:translateY(-58%);max-width:min(520px,88vw)}
+.tag{font:600 12px ui-monospace,Menlo,monospace;letter-spacing:.14em;color:var(--ac);text-transform:uppercase}
+h1{font-size:clamp(30px,5.4vw,60px);line-height:1.05;margin:.35em 0 .3em;letter-spacing:-.02em}
+h1 em{font-style:normal;color:var(--ac)}
+p{color:var(--mut);font-size:clamp(14px,1.6vw,17px);line-height:1.55;margin:0 0 1.4em}
+.cta{display:flex;gap:10px;flex-wrap:wrap}
+.cta a{padding:11px 20px;border-radius:8px;font-weight:600;font-size:14px;text-decoration:none;border:1px solid var(--ac);color:var(--ac)}
+.cta a.p{background:var(--ac);color:#0b0b0d}
+.tabs{position:absolute;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:0 12px}
+.tabs button{font:600 12px system-ui,sans-serif;color:var(--fg);background:rgba(30,22,16,.75);border:1px solid #4a3320;padding:8px 14px;border-radius:99px;cursor:pointer;backdrop-filter:blur(6px)}
+.tabs button.on{background:var(--ac);color:#0b0b0d;border-color:var(--ac)}
+#hud{position:absolute;right:clamp(14px,3vw,36px);top:calc(14px + env(safe-area-inset-top,0px));font:12px/1.6 ui-monospace,Menlo,monospace;color:var(--ac);text-align:right;opacity:.85}
+</style></head><body>
+<canvas id="c"></canvas><div id="ov"></div><div class="shade"></div>
+<div id="hud"></div>
+<div class="copy"><div class="tag">JASZN Infotech · Coimbatore</div>
+<h1>Training data that helps AI <em>see the road</em></h1>
+<p>Pixel-accurate bounding boxes, point-cloud labelling and segmentation for autonomous-driving and robotics perception models.</p>
+<div class="cta"><a class="p" href="#contact" target="_top">Start a pilot</a><a href="#try" target="_top">See our workflow</a></div></div>
+<div class="tabs" id="tabs"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const R=(()=>{let s=7;return()=>(s=(s*16807)%2147483647)/2147483647})();
+const Y=new THREE.Vector3(0,1,0),V=new THREE.Vector3();
+const pos=[],col=[],seg=[];
+function add(x,y,z,c,s){pos.push(x,y,z);col.push(c.r,c.g,c.b);seg.push(s.r,s.g,s.b)}
+const hc=(y)=>{const t=Math.min(1,Math.max(0,y/4));return new THREE.Color().setHSL(.07+.03*t,.95,.5+.1*t)};
+const SEG={road:new THREE.Color('#e855e0'),walk:new THREE.Color('#19e6f0'),bld:new THREE.Color('#e6e600'),car:new THREE.Color('#ff2a2a'),ped:new THREE.Color('#ff8a00')};
+// ground rings (road + sidewalks)
+for(let r=4;r<50;r+=.25+r*.03){const n=Math.floor(r*28);for(let i=0;i<n;i++){const a=i/n*6.2832,x=r*Math.cos(a),z=r*Math.sin(a),ax=Math.abs(x),az=Math.abs(z);
+ const road=ax<7||az<7,walk=!road&&(ax<9.2||az<9.2)&&(ax<9.2&&az<60||az<9.2);
+ if(!road&&!walk)continue;const c=new THREE.Color().setHSL(.07,.9,.62-r/120);add(x,R()*.05,z,c,walk?SEG.walk:SEG.road)}}
+// buildings in 4 corners, scan-line style
+[[22,22,18,14,16],[-23,21,16,16,12],[21,-23,17,15,18],[-22,-22,18,16,14]].forEach(([cx,cz,w,l,h])=>{
+ const sx=Math.sign(cx),sz=Math.sign(cz);for(let i=0;i<2400;i++){const y=Math.round(R()*h/.45)*.45;let x,z;
+ if(R()<.5){x=cx-sx*w/2;z=cz+(R()-.5)*l}else{x=cx+(R()-.5)*w;z=cz-sz*l/2}add(x,y,z,hc(y*.8+1),SEG.bld)}});
+// dynamic objects
+const objs=[],boxMat=(c)=>new THREE.LineBasicMaterial({color:c,transparent:true,opacity:0});
+function boxPts(o,n,cols){for(let i=0;i<n;i++){const f=Math.floor(R()*5);let x=(R()-.5)*o.s[0],y=(R()-.5)*o.s[1],z=(R()-.5)*o.s[2];
+ if(f==0)x=-o.s[0]/2;else if(f==1)x=o.s[0]/2;else if(f==2)z=-o.s[2]/2;else if(f==3)z=o.s[2]/2;else y=o.s[1]/2;
+ V.set(x,y+o.s[1]/2,z).applyAxisAngle(Y,o.yaw);add(o.x+V.x,V.y,o.z+V.z,hc(V.y+.4),cols)}}
+const H=Math.PI/2;
+[[-14,-2,0],[-26,2,Math.PI],[10,-2,0],[22,2,Math.PI],[-2,-13,H],[2,-26,H],[2,15,H],[-2,27,H],[7,2,Math.PI],[-8,5.5,0]].forEach(([x,z,yaw])=>objs.push({t:'car',x,z,yaw,s:[4.4,1.5,1.9],lbl:'Car '+(.9+R()*.09).toFixed(2)}));
+[[8.4,-9],[-8.4,9.5],[8.8,8.6],[-8.6,-8],[-16,8.2],[15,-8.4],[5,-8.4]].forEach(([x,z])=>objs.push({t:'ped',x,z,yaw:0,s:[.7,1.75,.7],lbl:'Pedestrian '+(.85+R()*.1).toFixed(2)}));
+objs.forEach(o=>boxPts(o,o.t=='car'?420:130,o.t=='car'?SEG.car:SEG.ped));
+// three setup
+const cv=document.getElementById('c'),ren=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+const dpr=Math.min(devicePixelRatio||1,2);ren.setPixelRatio(dpr);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(50,1,.1,300);
+const g=new THREE.BufferGeometry();
+g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('col',new THREE.Float32BufferAttribute(col,3));g.setAttribute('seg',new THREE.Float32BufferAttribute(seg,3));
+const U={uSweep:{value:0},uMode:{value:0},uPx:{value:dpr*1.25}};
+scene.add(new THREE.Points(g,new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+vertexShader:`attribute vec3 col;attribute vec3 seg;uniform float uSweep,uMode,uPx;varying vec3 vC;varying float vA;
+void main(){float a=atan(position.z,position.x)+3.14159265;float d=uSweep-a;
+vA=d<0.?0.:(.35+.65*exp(-d*1.6));vC=mix(col,seg,uMode)*(1.+(d>0.&&d<.25?1.2:0.));
+vec4 mv=modelViewMatrix*vec4(position,1.);gl_PointSize=uPx*80./-mv.z;gl_Position=projectionMatrix*mv;}`,
+fragmentShader:`precision mediump float;varying vec3 vC;varying float vA;void main(){if(vA<=0.)discard;vec2 p=gl_PointCoord-.5;if(dot(p,p)>.25)discard;gl_FragColor=vec4(vC,vA);}`})));
+// ego car
+const ego=new THREE.Mesh(new THREE.BoxGeometry(4.4,1.4,1.9),new THREE.MeshBasicMaterial({color:0x0a1a3a,transparent:true,opacity:.85}));ego.position.y=.7;scene.add(ego);
+const eg=new THREE.LineSegments(new THREE.EdgesGeometry(ego.geometry),new THREE.LineBasicMaterial({color:0xffffff}));ego.add(eg);
+// sweep beam
+const fanG=new THREE.BufferGeometry();fanG.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(9),3));
+const fan=new THREE.Mesh(fanG,new THREE.MeshBasicMaterial({color:0xFF8A2A,transparent:true,opacity:.12,side:2,depthWrite:false}));scene.add(fan);
+// 3D boxes + overlay
+const ov=document.getElementById('ov');
+objs.forEach(o=>{o.m=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1,1,1)),boxMat(o.t=='car'?0xffffff:0xffb020));
+ o.m.position.set(o.x,o.s[1]/2,o.z);o.m.rotation.y=o.yaw;o.m.scale.set(0,0,0);scene.add(o.m);o.k=0;
+ o.d=document.createElement('div');o.d.className='bx '+o.t;o.d.innerHTML='<span>'+o.lbl+'</span>';ov.appendChild(o.d)});
+// stages
+const NAMES=['LiDAR scan','3D bounding boxes','2D bounding boxes','Segmentation'],DUR=[4.2,6,6,6];
+let stage=0,st=0,auto=true;const tabs=document.getElementById('tabs');
+NAMES.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>setStage(i,true);tabs.appendChild(b)});
+const au=document.createElement('button');au.textContent='Auto-play';au.onclick=()=>{auto=!auto;paint()};tabs.appendChild(au);
+function paint(){[...tabs.children].forEach((b,i)=>b.classList.toggle('on',i<4?i==stage:auto))}
+function setStage(i,m){stage=i;st=now;if(m)auto=false;ov.className=i==1?'d3':i==2?'d2':'';paint()}
+let now=0,mx=0,my=0;addEventListener('pointermove',e=>{mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5});
+function size(){const w=innerWidth,h=innerHeight;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+addEventListener('resize',size);size();paint();
+document.getElementById('hud').innerHTML='POINTS '+(pos.length/3).toLocaleString()+'<br>OBJECTS '+objs.length;
+const c8=[];for(let i=0;i<8;i++)c8.push([i&1?.5:-.5,i&2?.5:-.5,i&4?.5:-.5]);
+const t0=performance.now();
+(function loop(){requestAnimationFrame(loop);now=(performance.now()-t0)/1000;
+ if(auto&&now-st>DUR[stage])setStage((stage+1)%4);
+ const el=now-st;U.uSweep.value=stage==0?el/3.5*6.2832:99;U.uMode.value+=((stage==3?1:0)-U.uMode.value)*.06;
+ const th=U.uSweep.value-3.14159,show=stage==0&&U.uSweep.value<6.6;fan.visible=show;
+ if(show){const p=fanG.attributes.position.array,r=52,y=.15;p.set([0,y,0,r*Math.cos(th),y,r*Math.sin(th),r*Math.cos(th-.4),y,r*Math.sin(th-.4)]);fanG.attributes.position.needsUpdate=true}
+ const ang=.9+.45*Math.sin(now*.12);cam.position.set(Math.cos(ang)*38+mx*4,21+my*-4,Math.sin(ang)*38);cam.lookAt(0,1,0);
+ const W=innerWidth,Hh=innerHeight;
+ objs.forEach((o,i)=>{const tg=stage==1&&el>i*.15?1:0;o.k+=(tg-o.k)*.12;const f=.65+.35*o.k;
+  o.m.scale.set(o.s[0]*f,o.s[1]*f,o.s[2]*f);o.m.material.opacity=o.k;
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  c8.forEach(c=>{V.set(c[0]*o.s[0],c[1]*o.s[1],c[2]*o.s[2]).applyAxisAngle(Y,o.yaw);V.x+=o.x;V.y+=o.s[1]/2+V.y*0+0;V.z+=o.z;
+   V.project(cam);const sx=(V.x*.5+.5)*W,sy=(-V.y*.5+.5)*Hh;x0=Math.min(x0,sx);x1=Math.max(x1,sx);y0=Math.min(y0,sy);y1=Math.max(y1,sy)});
+  const s=o.d.style;s.left=x0+'px';s.top=y0+'px';s.width=(x1-x0)+'px';s.height=(y1-y0)+'px';
+  s.opacity=stage==2?Math.min(1,Math.max(0,(el-i*.12)*4)):o.k});
+ ren.render(scene,cam)})();
+</script></body></html>
